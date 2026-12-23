@@ -39,6 +39,19 @@
           </div>
           <div class="stage-hint">Kéo mặt để xoay · kéo nền để quay góc nhìn · cuộn để zoom</div>
         </div>
+        <div class="view-toolbar" aria-label="Đổi mặt / góc nhìn">
+          <span class="label">Xem mặt</span>
+          <div class="view-buttons" id="view-buttons">
+            <button class="view-btn active" type="button" data-view="iso" title="Góc nhìn mặc định (3 mặt)">3D</button>
+            <button class="view-btn" type="button" data-view="U" title="Nhìn thẳng mặt trên">U</button>
+            <button class="view-btn" type="button" data-view="D" title="Nhìn thẳng mặt dưới">D</button>
+            <button class="view-btn" type="button" data-view="L" title="Nhìn thẳng mặt trái">L</button>
+            <button class="view-btn" type="button" data-view="R" title="Nhìn thẳng mặt phải">R</button>
+            <button class="view-btn" type="button" data-view="F" title="Nhìn thẳng mặt trước">F</button>
+            <button class="view-btn" type="button" data-view="B" title="Nhìn thẳng mặt sau">B</button>
+          </div>
+          <span class="view-angle" id="view-angle">3D</span>
+        </div>
         <div class="cube-stage">
           <canvas id="cube-canvas" aria-label="Rubik 3x3 3D"></canvas>
         </div>
@@ -115,6 +128,8 @@
               <span>Màu cube</span>
               <select id="setting-palette">
                 <option value="classic">Classic</option>
+                <option value="cstimer">csTimer Classic</option>
+                <option value="custom">Tùy chỉnh màu từng mặt…</option>
                 <option value="pastel">Pastel</option>
                 <option value="neon">Neon</option>
                 <option value="colorblind">Colorblind</option>
@@ -128,6 +143,10 @@
             <label class="check">
               <input id="setting-autotimer" type="checkbox" checked /> Tự bắt đầu / dừng đồng hồ khi giải
             </label>
+          </div>
+          <div id="custom-colors" class="custom-colors" hidden>
+            <span class="custom-colors-title">Chọn màu cho từng mặt:</span>
+            <div id="custom-color-grid" class="custom-color-grid"></div>
           </div>
           <p class="settings-help">Cài đặt được lưu tự động trong trình duyệt (localStorage), không cần mạng.</p>
         </section>

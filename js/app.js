@@ -27,8 +27,14 @@
 
   var PALETTES = {
     classic: {
+      label: 'Classic',
       body: '#0f1116',
       colors: { U: '#f4f4f4', D: '#ffd500', F: '#00a651', B: '#0051ba', R: '#c41e3a', L: '#ff8c1a' }
+    },
+    cstimer: {
+      label: 'csTimer Classic',
+      body: '#111827',
+      colors: { U: '#ffffff', D: '#ffe100', F: '#00c853', B: '#0b5fff', R: '#ff2d2d', L: '#ff9500' }
     },
     pastel: {
       body: '#3a3340',
@@ -48,9 +54,27 @@
     }
   };
 
+  var VIEWS = {
+    iso: { yaw: -35 * Math.PI / 180, pitch: 30 * Math.PI / 180 },
+    U: { yaw: 0, pitch: Math.PI / 2 },
+    D: { yaw: 0, pitch: -Math.PI / 2 },
+    L: { yaw: Math.PI / 2, pitch: 0 },
+    R: { yaw: -Math.PI / 2, pitch: 0 },
+    F: { yaw: 0, pitch: 0 },
+    B: { yaw: Math.PI, pitch: 0 }
+  };
+
+  var DEFAULT_CUSTOM_COLORS = {
+    U: '#f4f4f4', D: '#ffd500', F: '#00a651', B: '#0051ba', R: '#c41e3a', L: '#ff8c1a'
+  };
+
   function $(id) { return document.getElementById(id); }
 
   var el = {
+    viewButtons: $('view-buttons'),
+    viewAngle: $('view-angle'),
+    customColors: $('custom-colors'),
+    customColorGrid: $('custom-color-grid'),
     canvas: $('cube-canvas'),
     status: $('cube-status'),
     scrambleText: $('scramble-text'),
@@ -79,10 +103,12 @@
   var settings = {
     keymap: Object.assign({}, DEFAULT_KEYMAP),
     palette: 'classic',
+    customColors: Object.assign({}, DEFAULT_CUSTOM_COLORS),
     autoTimer: true
   };
 
   var app = {
+    viewAnim: null,
     cube: Cube.createSolved(),
     scrambleText: '',
     cubeMoves: [],
@@ -116,8 +142,17 @@
           }
         }
       }
-      if (typeof data.palette === 'string' && Object.prototype.hasOwnProperty.call(PALETTES, data.palette)) {
+      if (typeof data.palette === 'string' && (data.palette === 'custom' || Object.prototype.hasOwnProperty.call(PALETTES, data.palette))) {
         settings.palette = data.palette;
+      }
+      if (data.customColors && typeof data.customColors === 'object') {
+        for (var c = 0; c < FACES.length; c++) {
+          var face = FACES[c];
+          var color = data.customColors[face];
+          if (typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)) {
+            settings.customColors[face] = color.toLowerCase();
+          }
+        }
       }
       if (typeof data.autoTimer === 'boolean') settings.autoTimer = data.autoTimer;
     } catch (err) {
@@ -217,11 +252,110 @@
 
   // ---------- cube / renderer ----------
 
+  function paletteFor(name) {
+    if (name === 'custom') {
+      return { body: '#0f1116', colors: Object.assign({}, settings.customColors) };
+    }
+    return PALETTES[name] || PALETTES.classic;
+  }
+
   function applyPalette(name) {
-    if (!PALETTES[name]) name = 'classic';
+    if (name !== 'custom' && !PALETTES[name]) name = 'classic';
     settings.palette = name;
-    if (app.renderer) app.renderer.setPalette(PALETTES[name]);
+    if (app.renderer) app.renderer.setPalette(paletteFor(name));
     if (el.settingPalette) el.settingPalette.value = name;
+    if (el.customColors) el.customColors.hidden = name !== 'custom';
+    syncCustomColorInputs();
+  }
+
+  function syncCustomColorInputs() {
+    if (!el.customColorGrid) return;
+    var inputs = el.customColorGrid.querySelectorAll('input[type="color"]');
+    for (var i = 0; i < inputs.length; i++) {
+      var face = inputs[i].dataset.face;
+      inputs[i].value = settings.customColors[face];
+      var hex = el.customColorGrid.querySelector('.color-hex[data-face="' + face + '"]');
+      if (hex) hex.textContent = settings.customColors[face];
+    }
+  }
+
+  function buildCustomColorGrid() {
+    if (!el.customColorGrid) return;
+    el.customColorGrid.textContent = '';
+    FACES.forEach(function (face) {
+      var label = document.createElement('label');
+      label.className = 'color-field';
+
+      var input = document.createElement('input');
+      input.type = 'color';
+      input.dataset.face = face;
+      input.value = settings.customColors[face];
+      input.setAttribute('aria-label', 'Màu mặt ' + face);
+      input.addEventListener('input', function () {
+        settings.customColors[face] = input.value.toLowerCase();
+        if (settings.palette !== 'custom') {
+          settings.palette = 'custom';
+          el.settingPalette.value = 'custom';
+          el.customColors.hidden = false;
+        }
+        if (app.renderer) app.renderer.setPalette(paletteFor('custom'));
+        var hex = el.customColorGrid.querySelector('.color-hex[data-face="' + face + '"]');
+        if (hex) hex.textContent = input.value.toLowerCase();
+        saveSettings();
+      });
+
+      var name = document.createElement('span');
+      name.textContent = 'Mặt ' + face;
+      var hex = document.createElement('span');
+      hex.className = 'color-hex';
+      hex.dataset.face = face;
+      hex.textContent = settings.customColors[face];
+
+      label.appendChild(input);
+      label.appendChild(name);
+      label.appendChild(hex);
+      el.customColorGrid.appendChild(label);
+    });
+  }
+
+  function setView(name, animate) {
+    var target = VIEWS[name];
+    if (!target) return;
+    if (app.viewAnim) {
+      cancelAnimationFrame(app.viewAnim);
+      app.viewAnim = null;
+    }
+    var buttons = el.viewButtons ? el.viewButtons.querySelectorAll('.view-btn') : [];
+    for (var i = 0; i < buttons.length; i++) {
+      buttons[i].classList.toggle('active', buttons[i].dataset.view === name);
+    }
+    if (el.viewAngle) el.viewAngle.textContent = name === 'iso' ? '3D' : 'Mặt ' + name;
+
+    if (!app.renderer) return;
+    var startYaw = app.renderer.yaw;
+    var startPitch = app.renderer.pitch;
+    var dyaw = Math.atan2(Math.sin(target.yaw - startYaw), Math.cos(target.yaw - startYaw));
+    var dpitch = target.pitch - startPitch;
+
+    if (!animate) {
+      app.renderer.yaw = target.yaw;
+      app.renderer.pitch = target.pitch;
+      app.renderer.requestRender();
+      return;
+    }
+
+    var start = performance.now();
+    var duration = 260;
+    function step(now) {
+      var t = Math.min(1, (now - start) / duration);
+      var eased = 1 - Math.pow(1 - t, 3);
+      app.renderer.yaw = startYaw + dyaw * eased;
+      app.renderer.pitch = startPitch + dpitch * eased;
+      app.renderer.requestRender();
+      if (t < 1) app.viewAnim = requestAnimationFrame(step);
+      else app.viewAnim = null;
+    }
+    app.viewAnim = requestAnimationFrame(step);
   }
 
   function flashKeyHint(move) {
@@ -527,6 +661,8 @@
     capturingMove = null;
     el.keymapMsg.textContent = '';
     el.settingPalette.value = settings.palette;
+    el.customColors.hidden = settings.palette !== 'custom';
+    syncCustomColorInputs();
     renderKeymapTable();
     el.modal.hidden = false;
     syncAutoTimerControls();
@@ -619,10 +755,21 @@
     onTurn: handleTurn,
     onMoveStart: handleMoveStart
   });
+  buildCustomColorGrid();
   applyPalette(settings.palette);
 
   renderKeyGuide();
   syncAutoTimerControls();
+
+  var viewBtns = el.viewButtons.querySelectorAll('.view-btn');
+  for (var vi = 0; vi < viewBtns.length; vi++) {
+    (function (btn) {
+      btn.addEventListener('click', function () {
+        setView(btn.dataset.view, true);
+        btn.blur();
+      });
+    })(viewBtns[vi]);
+  }
 
   bindButton(el.btnScramble, newScramble);
   bindButton(el.btnApplyScramble, function () { applyScrambleToCube(app.scrambleText); });
@@ -673,6 +820,8 @@
     undoLast: undoLast,
     openSettings: openSettings,
     closeSettings: closeSettings,
-    DEFAULT_KEYMAP: DEFAULT_KEYMAP
+    setView: setView,
+    DEFAULT_KEYMAP: DEFAULT_KEYMAP,
+    VIEWS: VIEWS
   };
 })();
