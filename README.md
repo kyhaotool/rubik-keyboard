@@ -22,6 +22,8 @@ Trang web giải Rubik 3×3 bằng bàn phím, giao diện lấy cảm hứng t�
 - Thanh **Xem mặt**: `3D`, `U`, `D`, `L`, `R`, `F`, `B` để nhìn thẳng từng mặt.
 - **Cài đặt phím**: gán lại bất kỳ phím nào cho 12 move, tự gỡ phím cũ nếu trùng, khôi phục mặc định csTimer, lưu trong localStorage.
 - **Session** giống csTimer: current / best / mean, số lần giải, lịch sử từng lần giải; lưu localStorage.
+- **Ghi data mỗi lần giải kiểu csTimer.net** (`[timeArray, scramble, comment, date, extra]`): thời gian, scramble, chuỗi nước đi, **phím đã bấm + thời điểm bấm (ms)**, puzzle `333`. Bấm vào một dòng lịch sử để xem chi tiết đầy đủ (kể cả JSON).
+- **Xuất / nhập JSON tương thích csTimer.net** (session1...) để mang dữ liệu sang csTimer.net hoặc sao lưu; nút xoá lịch sử giải. Dữ liệu cũ `rubik-keyboard.solves.v1` tự động được chuyển sang định dạng mới.
 - Scramble 20 move, đồng hồ LCD tự chạy khi xoay bước đầu và dừng khi giải xong (có thể tắt).
 - 2 giao diện: **csTimer hồng / xanh lá** và **csTimer cổ điển xanh dương / xanh lá**.
 - Chọn màu cube: Classic, csTimer Classic, Pastel, Neon, Colorblind, Ocean và **tùy chỉnh màu từng mặt**.

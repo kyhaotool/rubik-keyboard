@@ -184,10 +184,37 @@
           </div>
           <p class="settings-help">Cài đặt được lưu tự động trong trình duyệt (localStorage), không cần mạng.</p>
         </section>
+
+        <section class="settings-section">
+          <h3>Dữ liệu giải (kiểu csTimer.net)</h3>
+          <p class="settings-help">Mỗi lần giải lưu <strong>thời gian, scramble, chuỗi nước đi, phím đã bấm và thời điểm bấm</strong> theo đúng định dạng solve của csTimer.net: <code>[timeArray, scramble, comment, date, extra]</code>. Xuất JSON để mang sang csTimer.net hoặc lưu trữ.</p>
+          <div class="data-actions">
+            <button id="btn-export-json" class="btn" type="button">Xuất JSON</button>
+            <label class="btn" for="import-json-file">Nhập JSON</label>
+            <input id="import-json-file" type="file" accept=".json,application/json" hidden />
+            <button id="btn-clear-solves" class="btn danger" type="button">Xoá lịch sử giải</button>
+          </div>
+          <div id="data-msg" class="settings-msg" aria-live="polite"></div>
+        </section>
       </div>
 
       <div class="modal-foot">
         <button id="btn-done-settings" class="btn primary" type="button">Xong</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal chi tiết lần giải -->
+  <div id="modal-solve" class="modal" hidden>
+    <div class="modal-backdrop" data-close="1"></div>
+    <div class="modal-panel solve-modal-panel" role="dialog" aria-modal="true" aria-labelledby="solve-title">
+      <div class="modal-head">
+        <h2 id="solve-title">Chi tiết lần giải</h2>
+        <button id="btn-close-solve" class="mini-btn" type="button" aria-label="Đóng">✕</button>
+      </div>
+      <div id="solve-detail" class="modal-body solve-detail"></div>
+      <div class="modal-foot">
+        <button id="btn-done-solve" class="btn primary" type="button">Đóng</button>
       </div>
     </div>
   </div>

@@ -11,7 +11,8 @@
   var Lcd = window.Lcd;
 
   var STORAGE_KEY = 'rubik-keyboard.settings.v1';
-  var SOLVES_KEY = 'rubik-keyboard.solves.v1';
+  var SOLVES_KEY = 'rubik-keyboard.solves.v2';
+  var LEGACY_SOLVES_KEY = 'rubik-keyboard.solves.v1';
   var MOVES = ['U', "U'", 'D', "D'", 'L', "L'", 'R', "R'", 'F', "F'", 'B', "B'"];
   var FACES = ['U', 'D', 'L', 'R', 'F', 'B'];
 
@@ -104,7 +105,16 @@
     settingPalette: $('setting-palette'),
     settingTheme: $('setting-theme'),
     settingAutoTimer: $('setting-autotimer'),
-    optAutoTimer: $('opt-autotimer')
+    optAutoTimer: $('opt-autotimer'),
+    btnExportJson: $('btn-export-json'),
+    btnClearSolves: $('btn-clear-solves'),
+    importJsonFile: $('import-json-file'),
+    dataMsg: $('data-msg'),
+    modalSolve: $('modal-solve'),
+    solveTitle: $('solve-title'),
+    solveDetail: $('solve-detail'),
+    btnCloseSolve: $('btn-close-solve'),
+    btnDoneSolve: $('btn-done-solve')
   };
 
   var settings = {
@@ -120,7 +130,11 @@
     solves: [],
     cube: Cube.createSolved(),
     scrambleText: '',
+    solveScramble: '',
     cubeMoves: [],
+    inputLog: [],
+    pendingMeta: [],
+    solveStartAt: 0,
     pendingUndo: false,
     renderer: null,
     timer: {
@@ -178,15 +192,76 @@
     }
   }
 
+  function normalizeSolve(raw) {
+    if (typeof raw === 'number' && isFinite(raw) && raw > 0) {
+      return {
+        time: Math.round(raw), penalty: 0, scramble: '', comment: '',
+        moves: [], inputs: [], moveCount: 0, date: 0
+      };
+    }
+    // csTimer.net solve tuple: [timeArray, scramble, comment, dateSec, extra]
+    // timeArray = [penalty (0 | 2000 | -1), timeMs, ...splits]
+    // extra = [movesString, puzzleType, moveCount, ...]
+    if (Array.isArray(raw)) {
+      var ta = Array.isArray(raw[0]) ? raw[0] : [0, raw[0]];
+      var penalty = typeof ta[0] === 'number' ? ta[0] : 0;
+      var time = typeof ta[1] === 'number' ? ta[1] : 0;
+      if (!(time > 0)) return null;
+      var extra = Array.isArray(raw[4]) ? raw[4] : [];
+      var movesStr = typeof extra[0] === 'string' ? extra[0] : '';
+      var moves = movesStr ? movesStr.trim().split(/\s+/).filter(Boolean) : [];
+      var inputs = Array.isArray(extra[3]) ? extra[3].filter(function (x) {
+        return x && typeof x === 'object';
+      }).map(function (x) {
+        return { key: String(x.key || ''), move: String(x.move || ''), t: Number(x.t) || 0 };
+      }) : [];
+      return {
+        time: Math.round(time),
+        penalty: penalty,
+        scramble: typeof raw[1] === 'string' ? raw[1] : '',
+        comment: typeof raw[2] === 'string' ? raw[2] : '',
+        date: typeof raw[3] === 'number' ? raw[3] : 0,
+        moves: moves,
+        moveCount: typeof extra[2] === 'number' ? extra[2] : moves.length,
+        inputs: inputs
+      };
+    }
+    if (raw && typeof raw === 'object') {
+      var t2 = typeof raw.time === 'number' ? raw.time : 0;
+      if (!(t2 > 0)) return null;
+      var moves2 = Array.isArray(raw.moves) ? raw.moves.map(String) : [];
+      var inputs2 = Array.isArray(raw.inputs) ? raw.inputs.filter(function (x) {
+        return x && typeof x === 'object';
+      }).map(function (x) {
+        return { key: String(x.key || ''), move: String(x.move || ''), t: Number(x.t) || 0 };
+      }) : [];
+      return {
+        time: Math.round(t2),
+        penalty: typeof raw.penalty === 'number' ? raw.penalty : 0,
+        scramble: typeof raw.scramble === 'string' ? raw.scramble : '',
+        comment: typeof raw.comment === 'string' ? raw.comment : '',
+        date: typeof raw.date === 'number' ? raw.date : Math.round((Date.now() - t2) / 1000),
+        moves: moves2,
+        moveCount: typeof raw.moveCount === 'number' ? raw.moveCount : moves2.length,
+        inputs: inputs2
+      };
+    }
+    return null;
+  }
+
   function loadSolves() {
+    var migrated = false;
     try {
       var raw = window.localStorage.getItem(SOLVES_KEY);
+      if (!raw) {
+        raw = window.localStorage.getItem(LEGACY_SOLVES_KEY);
+        migrated = !!raw;
+      }
       var arr = raw ? JSON.parse(raw) : [];
       if (Array.isArray(arr)) {
-        app.solves = arr.filter(function (n) {
-          return typeof n === 'number' && isFinite(n) && n > 0;
-        }).slice(-500);
+        app.solves = arr.map(normalizeSolve).filter(Boolean).slice(-500);
       }
+      if (migrated && app.solves.length) saveSolves();
     } catch (err) {
       app.solves = [];
     }
@@ -198,6 +273,90 @@
     } catch (err) {
       // ignore storage failures
     }
+  }
+
+  // csTimer.net export/import compatible representation
+  function toCsTimerSolve(record) {
+    var moves = Array.isArray(record.moves) ? record.moves : [];
+    var extra = [
+      moves.join(' '),
+      '333',
+      typeof record.moveCount === 'number' ? record.moveCount : moves.length,
+      Array.isArray(record.inputs) ? record.inputs : []
+    ];
+    return [
+      [typeof record.penalty === 'number' ? record.penalty : 0, record.time],
+      record.scramble || '',
+      record.comment || '',
+      record.date || Math.round((Date.now() - record.time) / 1000),
+      extra
+    ];
+  }
+
+  function buildCsTimerExport() {
+    var session = app.solves.map(toCsTimerSolve);
+    return {
+      session1: session,
+      properties: {
+        sessionN: 1,
+        session: 1,
+        scrType: '333',
+        sessionData: JSON.stringify({
+          1: { name: 'Rubik Keys', opt: { scrType: '333', phases: 1 }, rank: 1 }
+        })
+      }
+    };
+  }
+
+  function parseCsTimerImport(data) {
+    var records = [];
+    if (!data || typeof data !== 'object') return records;
+    var keys = Object.keys(data).filter(function (k) { return /^session\d+$/.test(k); });
+    keys.sort(function (a, b) {
+      return parseInt(a.slice(7), 10) - parseInt(b.slice(7), 10);
+    });
+    keys.forEach(function (key) {
+      var arr = data[key];
+      if (typeof arr === 'string') {
+        try { arr = JSON.parse(arr); } catch (err) { return; }
+      }
+      if (!Array.isArray(arr)) return;
+      arr.forEach(function (entry) {
+        var rec = normalizeSolve(entry);
+        if (rec) records.push(rec);
+      });
+    });
+    return records;
+  }
+
+  function exportCsTimerJson() {
+    var payload = buildCsTimerExport();
+    var text = JSON.stringify(payload, null, 2);
+    try {
+      var blob = new Blob([text], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement('a');
+      link.href = url;
+      link.download = 'rubik-keys-cstimer-session.json';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    } catch (err) {
+      // download might be blocked; still expose JSON via RK
+    }
+    if (el.dataMsg) el.dataMsg.textContent = 'Đã xuất ' + app.solves.length + ' lần giải (JSON kiểu csTimer.net).';
+    return payload;
+  }
+
+  function importCsTimerData(data) {
+    var records = parseCsTimerImport(data);
+    if (!records.length) throw new Error('Không tìm thấy dữ liệu session hợp lệ.');
+    app.solves = records.slice(-500);
+    saveSolves();
+    renderSession();
+    if (el.dataMsg) el.dataMsg.textContent = 'Đã nhập ' + app.solves.length + ' lần giải.';
+    return app.solves.length;
   }
 
   function normalizeStoredKey(key) {
@@ -259,7 +418,9 @@
   function startTimer() {
     if (app.timer.state === 'running') return;
     app.timer.state = 'running';
+    var wasReset = app.timer.elapsed === 0;
     app.timer.startAt = performance.now() - app.timer.elapsed;
+    if (wasReset) app.solveStartAt = app.timer.startAt;
     timerPill('running');
     app.timer.raf = requestAnimationFrame(tickTimer);
   }
@@ -284,27 +445,42 @@
     renderSession();
   }
 
-  function recordSolve(ms) {
-    if (!isFinite(ms) || ms <= 0) return;
-    app.solves.push(Math.round(ms));
+  function recordSolve(ms, details) {
+    if (!isFinite(ms) || ms <= 0) return null;
+    details = details || {};
+    var record = {
+      time: Math.round(ms),
+      penalty: 0,
+      scramble: typeof details.scramble === 'string' ? details.scramble : '',
+      comment: '',
+      moves: Array.isArray(details.moves) ? details.moves.map(String) : [],
+      inputs: Array.isArray(details.inputs) ? details.inputs.map(function (x) {
+        return { key: String(x.key || ''), move: String(x.move || ''), t: Number(x.t) || 0 };
+      }) : [],
+      date: Math.round((Date.now() - ms) / 1000)
+    };
+    record.moveCount = record.moves.length;
+    app.solves.push(record);
     if (app.solves.length > 500) app.solves.splice(0, app.solves.length - 500);
     saveSolves();
     renderSession();
+    return record;
   }
 
   function renderSession() {
     var solves = app.solves;
     var count = solves.length;
-    var best = count ? Math.min.apply(null, solves) : null;
+    var times = solves.map(function (s) { return s.time; });
+    var best = count ? Math.min.apply(null, times) : null;
     var mean = count
-      ? solves.reduce(function (sum, value) { return sum + value; }, 0) / count
+      ? times.reduce(function (sum, value) { return sum + value; }, 0) / count
       : null;
 
     if (el.sessCount) el.sessCount.textContent = String(count);
     if (el.sessBest) el.sessBest.textContent = best === null ? '-' : formatTime(best);
     if (el.sessMean) el.sessMean.textContent = mean === null ? '-' : formatTime(mean);
     if (app.timer.state !== 'running' && el.sessCurrent) {
-      el.sessCurrent.textContent = count ? formatTime(solves[count - 1]) : '-';
+      el.sessCurrent.textContent = count ? formatTime(solves[count - 1].time) : '-';
     }
     renderSolveHistory(best);
   }
@@ -321,16 +497,23 @@
     }
     var start = Math.max(0, app.solves.length - 60);
     for (var i = app.solves.length - 1; i >= start; i--) {
-      var row = document.createElement('div');
-      row.className = 'solve-row' + (app.solves[i] === best ? ' best' : '');
+      let row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'solve-row' + (app.solves[i].time === best ? ' best' : '');
+      row.dataset.index = String(i);
+      row.title = 'Xem chi tiết lần giải (thời gian, scramble, phím đã bấm)';
       var idx = document.createElement('span');
       idx.className = 'solve-idx';
       idx.textContent = (i + 1) + '.';
       var tm = document.createElement('span');
       tm.className = 'solve-time';
-      tm.textContent = formatTime(app.solves[i]);
+      tm.textContent = formatTime(app.solves[i].time);
       row.appendChild(idx);
       row.appendChild(tm);
+      row.addEventListener('click', function () {
+        openSolveDetail(Number(row.dataset.index));
+        row.blur();
+      });
       el.sessHistory.appendChild(row);
     }
   }
@@ -481,11 +664,22 @@
     if (isUndo) {
       app.pendingUndo = false;
     } else {
+      var notation = Cube.notationFor(move.axis, move.layer, move.sign) || '?';
+      var meta = app.pendingMeta.shift() || null;
       app.cubeMoves.push({
         axis: move.axis,
         layer: move.layer,
         sign: move.sign,
-        notation: Cube.notationFor(move.axis, move.layer, move.sign) || '?'
+        notation: notation
+      });
+      var inputAt = 0;
+      if (meta && app.solveStartAt) {
+        inputAt = Math.max(0, Math.round(meta.at - app.solveStartAt));
+      }
+      app.inputLog.push({
+        key: meta && meta.key ? meta.key : '',
+        move: notation,
+        t: inputAt
       });
     }
 
@@ -496,7 +690,13 @@
       app.cube.scrambled = false;
       if (justSolved) {
         if (app.timer.state === 'running') stopTimer();
-        if (app.timer.state === 'stopped' && app.timer.elapsed > 0) recordSolve(app.timer.elapsed);
+        if (app.timer.state === 'stopped' && app.timer.elapsed > 0) {
+          recordSolve(app.timer.elapsed, {
+            scramble: app.solveScramble,
+            moves: app.cubeMoves.map(function (m) { return m.notation; }),
+            inputs: app.inputLog.slice()
+          });
+        }
         app.renderer.burst();
       }
     }
@@ -543,7 +743,7 @@
     return { axis: def[0], layer: def[1], sign: sign };
   }
 
-  function performMove(token) {
+  function performMove(token, triggerKey) {
     if (capturingMove) return;
     var m = moveToAxisSign(token);
     if (!m) return;
@@ -551,8 +751,16 @@
     if (!app.cube.scrambled && app.cubeMoves.length === 0 && Cube.isSolved(app.cube)) {
       app.cube.scrambled = true;
     }
+    app.pendingMeta.push({
+      key: triggerKey ? displayKey(triggerKey) : '',
+      rawKey: triggerKey || '',
+      at: performance.now()
+    });
     var queued = app.renderer.animateTurn(m.axis, m.layer, m.sign);
-    if (!queued) return;
+    if (!queued) {
+      app.pendingMeta.pop();
+      return;
+    }
     flashKeyHint(token);
   }
 
@@ -562,7 +770,11 @@
     app.cube.cubies = Cube.createSolved().cubies;
     Cube.applyScramble(app.cube, text);
     app.cube.scrambled = !Cube.isSolved(app.cube);
+    app.solveScramble = text;
     app.cubeMoves = [];
+    app.inputLog = [];
+    app.pendingMeta = [];
+    app.solveStartAt = 0;
     app.pendingUndo = false;
     resetTimer();
     renderCubeMeta();
@@ -579,7 +791,11 @@
     app.renderer.cancel();
     app.cube.cubies = Cube.createSolved().cubies;
     app.cube.scrambled = false;
+    app.solveScramble = app.scrambleText;
     app.cubeMoves = [];
+    app.inputLog = [];
+    app.pendingMeta = [];
+    app.solveStartAt = 0;
     app.pendingUndo = false;
     resetTimer();
     renderCubeMeta();
@@ -596,6 +812,7 @@
       return;
     }
     app.cubeMoves.pop();
+    app.inputLog.pop();
     renderCubeMeta();
   }
 
@@ -750,6 +967,127 @@
     endCapture();
   }
 
+  function formatDateTime(sec) {
+    if (!sec) return '-';
+    var d = new Date(sec * 1000);
+    function p(n) { return n < 10 ? '0' + n : String(n); }
+    return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() +
+      ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+
+  function openSolveDetail(index) {
+    var rec = app.solves[index];
+    if (!rec || !el.modalSolve) return;
+    el.solveTitle.textContent = 'Chi tiết lần giải #' + (index + 1);
+    var box = el.solveDetail;
+    box.textContent = '';
+
+    function addText(labelText, text, className) {
+      var row = document.createElement('div');
+      row.className = 'solve-detail-row';
+      var label = document.createElement('span');
+      label.className = 'solve-detail-label';
+      label.textContent = labelText;
+      var value = document.createElement('span');
+      value.className = 'solve-detail-value' + (className ? ' ' + className : '');
+      value.textContent = text;
+      row.appendChild(label);
+      row.appendChild(value);
+      box.appendChild(row);
+      return value;
+    }
+
+    var penaltyText = '';
+    if (rec.penalty === 2000) penaltyText = ' (+2)';
+    else if (rec.penalty === -1) penaltyText = ' (DNF)';
+    addText('Thời gian', formatTime(rec.time) + penaltyText, 'solve-detail-time');
+    addText('Thời điểm', rec.date ? formatDateTime(rec.date) : 'Không có', '');
+    addText('Scramble', rec.scramble || 'Không có', 'solve-detail-mono');
+
+    var movesRow = document.createElement('div');
+    movesRow.className = 'solve-detail-row';
+    var movesLabel = document.createElement('span');
+    movesLabel.className = 'solve-detail-label';
+    movesLabel.textContent = 'Các bước (' + (rec.moves ? rec.moves.length : 0) + ')';
+    movesRow.appendChild(movesLabel);
+    var movesBox = document.createElement('div');
+    movesBox.className = 'solve-detail-moves';
+    if (rec.moves && rec.moves.length) {
+      rec.moves.forEach(function (mv, i) {
+        var chip = document.createElement('span');
+        chip.className = 'move-chip';
+        chip.textContent = (i + 1) + '. ' + mv;
+        movesBox.appendChild(chip);
+      });
+    } else {
+      var none = document.createElement('span');
+      none.className = 'solve-detail-empty';
+      none.textContent = 'Không có dữ liệu nước đi';
+      movesBox.appendChild(none);
+    }
+    movesRow.appendChild(movesBox);
+    box.appendChild(movesRow);
+
+    var inputsRow = document.createElement('div');
+    inputsRow.className = 'solve-detail-row solve-detail-row-top';
+    var inputsLabel = document.createElement('span');
+    inputsLabel.className = 'solve-detail-label';
+    inputsLabel.textContent = 'Input bàn phím (' + (rec.inputs ? rec.inputs.length : 0) + ')';
+    inputsRow.appendChild(inputsLabel);
+    var inputsBox = document.createElement('div');
+    inputsBox.className = 'solve-detail-inputs';
+    if (rec.inputs && rec.inputs.length) {
+      var table = document.createElement('table');
+      table.className = 'inputs-table';
+      var head = document.createElement('thead');
+      var hr = document.createElement('tr');
+      ['#', 'Phím', 'Move', 'Thời điểm (ms)'].forEach(function (h) {
+        var th = document.createElement('th');
+        th.textContent = h;
+        hr.appendChild(th);
+      });
+      head.appendChild(hr);
+      table.appendChild(head);
+      var tbody = document.createElement('tbody');
+      rec.inputs.forEach(function (inp, i) {
+        var tr = document.createElement('tr');
+        [String(i + 1), inp.key || '—', inp.move || '—', String(inp.t) + ' ms'].forEach(function (txt) {
+          var td = document.createElement('td');
+          td.textContent = txt;
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      inputsBox.appendChild(table);
+    } else {
+      var noneInputs = document.createElement('span');
+      noneInputs.className = 'solve-detail-empty';
+      noneInputs.textContent = 'Không có dữ liệu phím (bản ghi cũ)';
+      inputsBox.appendChild(noneInputs);
+    }
+    inputsRow.appendChild(inputsBox);
+    box.appendChild(inputsRow);
+
+    var jsonRow = document.createElement('div');
+    jsonRow.className = 'solve-detail-row solve-detail-row-top';
+    var jsonLabel = document.createElement('span');
+    jsonLabel.className = 'solve-detail-label';
+    jsonLabel.textContent = 'Dữ liệu kiểu csTimer.net';
+    jsonRow.appendChild(jsonLabel);
+    var pre = document.createElement('pre');
+    pre.className = 'solve-json';
+    pre.textContent = JSON.stringify(toCsTimerSolve(rec), null, 2);
+    jsonRow.appendChild(pre);
+    box.appendChild(jsonRow);
+
+    el.modalSolve.hidden = false;
+  }
+
+  function closeSolveDetail() {
+    if (el.modalSolve) el.modalSolve.hidden = true;
+  }
+
   function openSettings() {
     capturingMove = null;
     el.keymapMsg.textContent = '';
@@ -790,6 +1128,10 @@
   }
 
   function onKeyDown(e) {
+    if (el.modalSolve && !el.modalSolve.hidden) {
+      if (e.key === 'Escape') closeSolveDetail();
+      return;
+    }
     if (!el.modal.hidden) {
       if (capturingMove) {
         handleCaptureKey(e);
@@ -815,7 +1157,7 @@
     var move = reverseMap[key];
     if (move) {
       e.preventDefault();
-      performMove(move);
+      performMove(move, e.key);
       return;
     }
 
@@ -907,6 +1249,46 @@
   el.settingAutoTimer.addEventListener('change', function () { onAutoTimerChange(el.settingAutoTimer.checked); });
   el.optAutoTimer.addEventListener('change', function () { onAutoTimerChange(el.optAutoTimer.checked); });
 
+  if (el.btnExportJson) bindButton(el.btnExportJson, exportCsTimerJson);
+  if (el.btnClearSolves) {
+    bindButton(el.btnClearSolves, function () {
+      if (!app.solves.length) {
+        if (el.dataMsg) el.dataMsg.textContent = 'Chưa có lần giải nào để xoá.';
+        return;
+      }
+      if (window.confirm && !window.confirm('Xoá toàn bộ ' + app.solves.length + ' lần giải đã lưu?')) return;
+      app.solves = [];
+      saveSolves();
+      renderSession();
+      if (el.dataMsg) el.dataMsg.textContent = 'Đã xoá toàn bộ lịch sử giải.';
+    });
+  }
+  if (el.importJsonFile) {
+    el.importJsonFile.addEventListener('change', function () {
+      var file = el.importJsonFile.files && el.importJsonFile.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          var parsed = JSON.parse(String(reader.result));
+          importCsTimerData(parsed);
+        } catch (err) {
+          if (el.dataMsg) el.dataMsg.textContent = 'Lỗi nhập JSON: ' + (err && err.message ? err.message : err);
+        }
+        el.importJsonFile.value = '';
+      };
+      reader.readAsText(file);
+    });
+  }
+  if (el.btnCloseSolve) bindButton(el.btnCloseSolve, closeSolveDetail);
+  if (el.btnDoneSolve) bindButton(el.btnDoneSolve, closeSolveDetail);
+  if (el.modalSolve) {
+    var solveBackdrops = el.modalSolve.querySelectorAll('[data-close]');
+    for (var sb = 0; sb < solveBackdrops.length; sb++) {
+      solveBackdrops[sb].addEventListener('click', closeSolveDetail);
+    }
+  }
+
   window.addEventListener('keydown', onKeyDown);
 
   // start with a fresh scramble so the first key press immediately does something useful
@@ -926,6 +1308,12 @@
     setView: setView,
     renderSession: renderSession,
     recordSolve: recordSolve,
+    toCsTimerSolve: toCsTimerSolve,
+    buildCsTimerExport: buildCsTimerExport,
+    exportCsTimerJson: exportCsTimerJson,
+    importCsTimerData: importCsTimerData,
+    openSolveDetail: openSolveDetail,
+    closeSolveDetail: closeSolveDetail,
     DEFAULT_KEYMAP: DEFAULT_KEYMAP,
     VIEWS: VIEWS
   };
