@@ -11,6 +11,7 @@
   var Lcd = window.Lcd;
 
   var STORAGE_KEY = 'rubik-keyboard.settings.v1';
+  var SOLVES_KEY = 'rubik-keyboard.solves.v1';
   var MOVES = ['U', "U'", 'D', "D'", 'L', "L'", 'R', "R'", 'F', "F'", 'B', "B'"];
   var FACES = ['U', 'D', 'L', 'R', 'F', 'B'];
 
@@ -82,6 +83,11 @@
     moveCount: $('move-count'),
     timerDisplay: $('timer-display'),
     timerState: $('timer-state'),
+    sessCurrent: $('sess-current'),
+    sessBest: $('sess-best'),
+    sessCount: $('sess-count'),
+    sessMean: $('sess-mean'),
+    sessHistory: $('sess-history'),
     keyGuide: $('key-guide'),
     btnScramble: $('btn-scramble'),
     btnApplyScramble: $('btn-apply-scramble'),
@@ -96,19 +102,22 @@
     keymapTable: $('keymap-table'),
     keymapMsg: $('keymap-msg'),
     settingPalette: $('setting-palette'),
+    settingTheme: $('setting-theme'),
     settingAutoTimer: $('setting-autotimer'),
     optAutoTimer: $('opt-autotimer')
   };
 
   var settings = {
     keymap: Object.assign({}, DEFAULT_KEYMAP),
-    palette: 'classic',
+    palette: 'cstimer',
     customColors: Object.assign({}, DEFAULT_CUSTOM_COLORS),
+    theme: 'pink',
     autoTimer: true
   };
 
   var app = {
     viewAnim: null,
+    solves: [],
     cube: Cube.createSolved(),
     scrambleText: '',
     cubeMoves: [],
@@ -154,6 +163,7 @@
           }
         }
       }
+      if (data.theme === 'pink' || data.theme === 'blue') settings.theme = data.theme;
       if (typeof data.autoTimer === 'boolean') settings.autoTimer = data.autoTimer;
     } catch (err) {
       // ignore corrupt storage, fall back to defaults
@@ -165,6 +175,28 @@
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
     } catch (err) {
       // storage might be unavailable (private mode / quota); app still works
+    }
+  }
+
+  function loadSolves() {
+    try {
+      var raw = window.localStorage.getItem(SOLVES_KEY);
+      var arr = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(arr)) {
+        app.solves = arr.filter(function (n) {
+          return typeof n === 'number' && isFinite(n) && n > 0;
+        }).slice(-500);
+      }
+    } catch (err) {
+      app.solves = [];
+    }
+  }
+
+  function saveSolves() {
+    try {
+      window.localStorage.setItem(SOLVES_KEY, JSON.stringify(app.solves));
+    } catch (err) {
+      // ignore storage failures
     }
   }
 
@@ -220,6 +252,7 @@
     var now = performance.now();
     app.timer.elapsed = now - app.timer.startAt;
     setTimerDisplay(app.timer.elapsed);
+    if (el.sessCurrent) el.sessCurrent.textContent = formatTime(app.timer.elapsed);
     app.timer.raf = requestAnimationFrame(tickTimer);
   }
 
@@ -248,6 +281,58 @@
     app.timer.elapsed = 0;
     setTimerDisplay(0);
     timerPill('idle');
+    renderSession();
+  }
+
+  function recordSolve(ms) {
+    if (!isFinite(ms) || ms <= 0) return;
+    app.solves.push(Math.round(ms));
+    if (app.solves.length > 500) app.solves.splice(0, app.solves.length - 500);
+    saveSolves();
+    renderSession();
+  }
+
+  function renderSession() {
+    var solves = app.solves;
+    var count = solves.length;
+    var best = count ? Math.min.apply(null, solves) : null;
+    var mean = count
+      ? solves.reduce(function (sum, value) { return sum + value; }, 0) / count
+      : null;
+
+    if (el.sessCount) el.sessCount.textContent = String(count);
+    if (el.sessBest) el.sessBest.textContent = best === null ? '-' : formatTime(best);
+    if (el.sessMean) el.sessMean.textContent = mean === null ? '-' : formatTime(mean);
+    if (app.timer.state !== 'running' && el.sessCurrent) {
+      el.sessCurrent.textContent = count ? formatTime(solves[count - 1]) : '-';
+    }
+    renderSolveHistory(best);
+  }
+
+  function renderSolveHistory(best) {
+    if (!el.sessHistory) return;
+    el.sessHistory.textContent = '';
+    if (!app.solves.length) {
+      var empty = document.createElement('div');
+      empty.className = 'solve-empty';
+      empty.textContent = 'Chưa có lần giải nào';
+      el.sessHistory.appendChild(empty);
+      return;
+    }
+    var start = Math.max(0, app.solves.length - 60);
+    for (var i = app.solves.length - 1; i >= start; i--) {
+      var row = document.createElement('div');
+      row.className = 'solve-row' + (app.solves[i] === best ? ' best' : '');
+      var idx = document.createElement('span');
+      idx.className = 'solve-idx';
+      idx.textContent = (i + 1) + '.';
+      var tm = document.createElement('span');
+      tm.className = 'solve-time';
+      tm.textContent = formatTime(app.solves[i]);
+      row.appendChild(idx);
+      row.appendChild(tm);
+      el.sessHistory.appendChild(row);
+    }
   }
 
   // ---------- cube / renderer ----------
@@ -257,6 +342,13 @@
       return { body: '#0f1116', colors: Object.assign({}, settings.customColors) };
     }
     return PALETTES[name] || PALETTES.classic;
+  }
+
+  function applyTheme(name) {
+    if (name !== 'blue') name = 'pink';
+    settings.theme = name;
+    document.body.dataset.theme = name;
+    if (el.settingTheme) el.settingTheme.value = name;
   }
 
   function applyPalette(name) {
@@ -404,6 +496,7 @@
       app.cube.scrambled = false;
       if (justSolved) {
         if (app.timer.state === 'running') stopTimer();
+        if (app.timer.state === 'stopped' && app.timer.elapsed > 0) recordSolve(app.timer.elapsed);
         app.renderer.burst();
       }
     }
@@ -661,6 +754,7 @@
     capturingMove = null;
     el.keymapMsg.textContent = '';
     el.settingPalette.value = settings.palette;
+    if (el.settingTheme) el.settingTheme.value = settings.theme;
     el.customColors.hidden = settings.palette !== 'custom';
     syncCustomColorInputs();
     renderKeymapTable();
@@ -746,7 +840,9 @@
   }
 
   loadSettings();
+  loadSolves();
   rebuildReverseMap();
+  applyTheme(settings.theme);
   app.timer.lcd = new Lcd(el.timerDisplay);
   setTimerDisplay(0);
   timerPill('idle');
@@ -796,6 +892,13 @@
     saveSettings();
   });
 
+  if (el.settingTheme) {
+    el.settingTheme.addEventListener('change', function () {
+      applyTheme(el.settingTheme.value);
+      saveSettings();
+    });
+  }
+
   function onAutoTimerChange(checked) {
     settings.autoTimer = !!checked;
     syncAutoTimerControls();
@@ -821,6 +924,8 @@
     openSettings: openSettings,
     closeSettings: closeSettings,
     setView: setView,
+    renderSession: renderSession,
+    recordSolve: recordSolve,
     DEFAULT_KEYMAP: DEFAULT_KEYMAP,
     VIEWS: VIEWS
   };
