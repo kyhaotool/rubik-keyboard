@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Rubik Keys — Giải Rubik 3×3 bằng bàn phím (kiểu csTimer)</title>
+  <meta name="description" content="Trang web giải Rubik 3×3 bằng bàn phím, bố cục phím mặc định giống virtual cube của csTimer.net và có thể tự đổi phím." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23171a22'/%3E%3Crect x='10' y='10' width='13' height='13' fill='%23ff4d6d'/%3E%3Crect x='25' y='10' width='13' height='13' fill='%23ffd166'/%3E%3Crect x='40' y='10' width='13' height='13' fill='%2306d6a0'/%3E%3Crect x='10' y='25' width='13' height='13' fill='%23118ab2'/%3E%3Crect x='25' y='25' width='13' height='13' fill='%23f4f4f4'/%3E%3Crect x='40' y='25' width='13' height='13' fill='%23ff8c1a'/%3E%3Crect x='10' y='40' width='13' height='13' fill='%23ffd166'/%3E%3Crect x='25' y='40' width='13' height='13' fill='%23ff4d6d'/%3E%3Crect x='40' y='40' width='13' height='13' fill='%23ffffff'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">
+          <i style="background:#ff4d6d"></i><i style="background:#ffd166"></i><i style="background:#06d6a0"></i>
+          <i style="background:#118ab2"></i><i style="background:#f4f4f4"></i><i style="background:#ff8c1a"></i>
+          <i style="background:#ffd166"></i><i style="background:#ff4d6d"></i><i style="background:#ffffff"></i>
+        </span>
+        <div>
+          <h1>Rubik Keys</h1>
+          <p class="tagline">Giải Rubik 3×3 bằng bàn phím · phím mặc định kiểu <strong>csTimer.net</strong></p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="btn-scramble" class="btn primary" type="button" title="Tạo scramble mới (phím tắt N)">Scramble mới <kbd>N</kbd></button>
+        <button id="btn-undo" class="btn" type="button" title="Hoàn tác bước vừa xoay (Backspace)" disabled>Hoàn tác</button>
+        <button id="btn-reset" class="btn" type="button" title="Đưa cube về trạng thái đã giải">Đặt lại cube</button>
+        <button id="btn-settings" class="btn accent" type="button" title="Cài đặt phím tắt, màu cube">Cài đặt phím</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="stage-card window" aria-label="Cube 3D">
+        <div class="stage-head">
+          <div class="status-wrap">
+            <span class="label">Trạng thái</span>
+            <span id="cube-status" class="status ok">Đã giải</span>
+          </div>
+          <div class="stage-hint">Kéo mặt để xoay · kéo nền để quay góc nhìn · cuộn để zoom</div>
+        </div>
+        <div class="cube-stage">
+          <canvas id="cube-canvas" aria-label="Rubik 3x3 3D"></canvas>
+        </div>
+        <div class="scramble-row">
+          <span class="label">Scramble</span>
+          <code id="scramble-text" class="scramble-text">…</code>
+          <button id="btn-apply-scramble" class="link-btn" type="button" title="Áp dụng lại scramble hiện tại">áp dụng lại</button>
+        </div>
+        <div class="move-row">
+          <span class="label">Các bước đã xoay</span>
+          <div id="move-history" class="move-history" aria-live="polite"></div>
+          <span class="move-count"><span id="move-count">0</span> bước</span>
+        </div>
+      </section>
+
+      <aside class="side">
+        <section class="timer-card window" aria-label="Đồng hồ">
+          <div class="timer-head">
+            <span class="label">Thời gian giải</span>
+            <span id="timer-state" class="pill">Sẵn sàng</span>
+          </div>
+          <div id="timer-display" class="timer-display" role="timer" aria-live="off"></div>
+          <div class="timer-foot">
+            <label class="check"><input id="opt-autotimer" type="checkbox" checked /> Tự chạy khi xoay bước đầu</label>
+          </div>
+        </section>
+
+        <section class="keys-card window" aria-label="Bảng phím tắt">
+          <div class="card-head">
+            <h2>Phím tắt <span class="dim">(csTimer)</span></h2>
+            <button id="btn-settings-2" class="link-btn" type="button">Đổi phím</button>
+          </div>
+          <div id="key-guide" class="key-guide"></div>
+          <p class="note">Bấm cùng một phím 2 lần để xoay 180°. Phím mặc định lấy đúng theo bố cục bàn phím virtual cube của <strong>csTimer.net</strong>: U <kbd>J</kbd>/<kbd>F</kbd> · D <kbd>S</kbd>/<kbd>L</kbd> · L <kbd>D</kbd>/<kbd>E</kbd> · R <kbd>I</kbd>/<kbd>K</kbd> · F <kbd>H</kbd>/<kbd>G</kbd> · B <kbd>W</kbd>/<kbd>O</kbd>.</p>
+        </section>
+
+        <section class="help-card window">
+          <h2>Cách chơi</h2>
+          <ol>
+            <li>Bấm <strong>Scramble mới</strong> (hoặc phím <kbd>N</kbd>) để xáo trộn cube.</li>
+            <li>Dùng các phím mũi tên bàn phím bên trên để xoay từng mặt và giải cube.</li>
+            <li>Bấm <kbd>Backspace</kbd> để hoàn tác bước cuối.</li>
+            <li>Mở <strong>Cài đặt phím</strong> để đổi bất kỳ phím nào, chọn màu cube và bật/tắt đồng hồ.</li>
+          </ol>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Modal cài đặt -->
+  <div id="modal-settings" class="modal" hidden>
+    <div class="modal-backdrop" data-close="1"></div>
+    <div class="modal-panel window" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="modal-head">
+        <h2 id="settings-title">Cài đặt phím &amp; hiển thị</h2>
+        <button id="btn-close-settings" class="mini-btn" type="button" aria-label="Đóng">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <section class="settings-section">
+          <div class="settings-title-row">
+            <h3>Phím xoay mặt</h3>
+            <button id="btn-reset-keys" class="link-btn" type="button">Khôi phục mặc định csTimer</button>
+          </div>
+          <p class="settings-help">Bấm vào ô phím rồi nhấn phím bạn muốn gán. <kbd>Esc</kbd> huỷ, <kbd>Backspace</kbd>/<kbd>Delete</kbd> để xoá phím. Mặc định giống virtual cube của csTimer.net.</p>
+          <div id="keymap-table" class="keymap-table"></div>
+          <div id="keymap-msg" class="settings-msg" aria-live="polite"></div>
+        </section>
+
+        <section class="settings-section">
+          <h3>Hiển thị &amp; hành vi</h3>
+          <div class="settings-grid">
+            <label class="field">
+              <span>Màu cube</span>
+              <select id="setting-palette">
+                <option value="classic">Classic</option>
+                <option value="pastel">Pastel</option>
+                <option value="neon">Neon</option>
+                <option value="colorblind">Colorblind</option>
+                <option value="ocean">Ocean</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Phím tắt chức năng</span>
+              <span class="fixed-keys"><kbd>N</kbd> scramble mới · <kbd>Ctrl</kbd>+<kbd>Z</kbd> hoàn tác</span>
+            </label>
+            <label class="check">
+              <input id="setting-autotimer" type="checkbox" checked /> Tự bắt đầu / dừng đồng hồ khi giải
+            </label>
+          </div>
+          <p class="settings-help">Cài đặt được lưu tự động trong trình duyệt (localStorage), không cần mạng.</p>
+        </section>
+      </div>
+
+      <div class="modal-foot">
+        <button id="btn-done-settings" class="btn primary" type="button">Xong</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/cube.js"></script>
+  <script src="js/lcd.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
